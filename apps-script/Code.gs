@@ -1,6 +1,7 @@
 const HEADERS = ["id", "title", "type", "language", "excerpt", "content", "author", "tags", "createdAt", "updatedAt"];
 const VALID_TYPES = ["poem", "ghazal", "couplet", "nazm", "book", "quote", "article", "other"];
 const GOOGLE_CLIENT_ID = "197376584372-runagrt658uor1pbcku853n7a7lpt8p1.apps.googleusercontent.com";
+const ADMIN_EMAIL = "lonesalis4@gmail.com";
 
 function doGet(event) {
   const callback = String((event && event.parameter && event.parameter.callback) || "");
@@ -40,11 +41,6 @@ function doPost(event) {
 
 function setupSheet() {
   const properties = PropertiesService.getScriptProperties();
-  if (!properties.getProperty("ADMIN_EMAIL")) {
-    const ownerEmail = Session.getEffectiveUser().getEmail();
-    if (!ownerEmail) throw new Error("Run setupSheet() while signed in to the Google account that should administer Sawrites.");
-    properties.setProperty("ADMIN_EMAIL", ownerEmail);
-  }
   let sheetId = properties.getProperty("SHEET_ID");
   let spreadsheet;
   let isNew = false;
@@ -141,18 +137,20 @@ function verifyAdmin_(token) {
   });
   if (response.getResponseCode() !== 200) throw new Error("Unauthorized");
   const claims = JSON.parse(response.getContentText());
-  const adminEmail = requiredProperty_("ADMIN_EMAIL").toLowerCase();
   if (claims.aud !== GOOGLE_CLIENT_ID
       || (claims.email_verified !== true && claims.email_verified !== "true")
-      || String(claims.email || "").toLowerCase() !== adminEmail) {
+      || String(claims.email || "").toLowerCase() !== ADMIN_EMAIL) {
     throw new Error("Unauthorized");
   }
 }
 
 function postResponse_(data) {
-  const safe = JSON.stringify(data).replace(/</g, "\\u003c");
+  const safe = JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
   return HtmlService.createHtmlOutput(
-    "<!doctype html><meta charset=\"utf-8\"><script>window.parent.postMessage(" + safe + ",\"*\");</script>"
+    "<!doctype html><meta charset=\"utf-8\"><script>window.top.postMessage(" + safe + ",\"*\");</script>"
   ).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 

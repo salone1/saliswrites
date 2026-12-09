@@ -52,7 +52,9 @@ const API = {
     return new Promise((resolve, reject) => {
       const frame = document.createElement("iframe");
       const form = document.createElement("form");
-      const nonce = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      const nonce = window.crypto && typeof window.crypto.randomUUID === "function"
+        ? window.crypto.randomUUID()
+        : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
       const timer = setTimeout(() => finish(new Error("The save request timed out. Check the Apps Script deployment.")), 20000);
       frame.name = `sawrites_${nonce}`;
       frame.title = "Save writing";
@@ -67,7 +69,9 @@ const API = {
       field.value = JSON.stringify({ ...payload, token, nonce });
       form.appendChild(field);
       function onMessage(event) {
-        if (event.source !== frame.contentWindow || !event.data || event.data.nonce !== nonce) return;
+        const fromAppsScript = event.origin === "https://script.googleusercontent.com"
+          || /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/i.test(event.origin);
+        if (!fromAppsScript || !event.data || event.data.nonce !== nonce) return;
         if (event.data.ok) finish(null, event.data);
         else finish(new Error(event.data.error || "The request was not accepted."));
       }
@@ -384,6 +388,7 @@ async function initAdmin() {
 
   window.google.accounts.id.initialize({
     client_id: config.googleClientId,
+    login_hint: config.adminEmail,
     callback: async response => {
       if (!response.credential) {
         setMessage(signInMessage, "Google did not provide an identity token.", true);

@@ -6,13 +6,15 @@ Sawrites is a static website published with GitHub Pages. Public writings are re
 
 You no longer need to create a Sheet or copy its ID. Do these one-time steps:
 
-1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), configure the OAuth consent screen and create an OAuth **Web application** client. Add `https://salone1.github.io` to **Authorized JavaScript origins** and add your Google account as a test user if the consent screen is in testing mode. The client ID you supplied is already configured in the site and Apps Script; no client secret is needed.
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), configure the OAuth consent screen and create an OAuth **Web application** client. Add `https://salone1.github.io` to **Authorized JavaScript origins** and add `lonesalis4@gmail.com` as a test user if the consent screen is in testing mode. The client ID you supplied is already configured in the site and Apps Script; no client secret is needed.
 2. At [script.google.com](https://script.google.com/), create a project, replace its `Code.gs` with [`apps-script/Code.gs`](./apps-script/Code.gs), and save it. If you already saved an earlier copy, replace it with this updated version.
-3. Run `setupSheet()` while signed in to the admin Google account and approve access. It automatically saves that account as the admin, creates the Sheet, and imports the current writings; find the Sheet URL in the execution log.
+3. Run `setupSheet()` and approve access. It creates the Sheet and imports the current writings; find the Sheet URL in the execution log. Admin access is restricted to `lonesalis4@gmail.com`.
 4. Deploy → **New deployment** → **Web app**. Choose **Execute as: Me** and **Who has access: Anyone**. Deploy, approve access, and copy the URL ending in `/exec`.
 5. Send that `/exec` URL to me and I can finish the site config, or paste it into `apiUrl` in [`assets/config.js`](./assets/config.js) yourself.
 
-The sheet contains all public writings; saving in the admin panel publishes immediately. Never store drafts or private material in this sheet. To change the authorized admin account, update `ADMIN_EMAIL` in Apps Script Script properties.
+The sheet contains all public writings; saving in the admin panel publishes immediately. Never store drafts or private material in this sheet. Admin access is restricted to `lonesalis4@gmail.com` in `apps-script/Code.gs`.
+
+After changing `apps-script/Code.gs`, update the separate Apps Script deployment too: paste in the updated code, save, then open **Deploy → Manage deployments**, edit the web app, select **New version**, and deploy. The `/exec` URL stays the same.
 
 ## Publish with GitHub Pages
 
