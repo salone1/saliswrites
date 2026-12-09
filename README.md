@@ -14,7 +14,7 @@ You no longer need to create a Sheet or copy its ID. Do these one-time steps:
 
 The sheet contains all public writings; saving in the admin panel publishes immediately. Never store drafts or private material in this sheet. Admin access is restricted to `lonesalis4@gmail.com` in `apps-script/Code.gs`. The admin URL is intentionally omitted from the public menu, but server-side account verification is the security boundary.
 
-After changing `apps-script/Code.gs`, update the separate Apps Script deployment too: paste in the updated code, save, then open **Deploy → Manage deployments**, edit the web app, select **New version**, and deploy. The `/exec` URL stays the same.
+GitHub Pages publishes website updates automatically; no Apps Script copy or redeployment step is needed for this update. Only redeploy Apps Script if you intentionally change its backend code.
 
 ## Publish with GitHub Pages
 
@@ -24,4 +24,4 @@ After changing `apps-script/Code.gs`, update the separate Apps Script deployment
 
 ## Admin and sharing
 
-The admin form accepts Urdu or English writing, including poems, ghazals, couplets, nazms, books, quotes, and articles. It generates an ID, date, and an excerpt when one is not supplied. It supports editing and deleting published entries. Urdu text is displayed right-to-left. Share buttons create branded PNG images with an author watermark; long works are split into numbered images. Writings are cached briefly to speed up repeat page loads.
+The admin form accepts Urdu or English writing, including poems, ghazals, couplets, nazms, books, quotes, and articles. It generates an ID, date, and an excerpt when one is not supplied. It supports editing and deleting published entries. Urdu text is displayed right-to-left. Share buttons create one branded PNG with centered text and an author watermark; the font automatically shrinks to fit longer works. Writings are cached briefly in the browser to speed up repeat page loads.

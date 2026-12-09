@@ -291,162 +291,165 @@ function canvasToPng(canvas) {
   });
 }
 
-async function createShareImages(item) {
+async function createShareImage(item) {
   const width = 1080;
   const margin = 92;
   const languageIsUrdu = item.language === "urdu";
   const direction = languageIsUrdu ? "rtl" : "ltr";
-  const textX = languageIsUrdu ? width - margin : margin;
   const textWidth = width - margin * 2;
+  const textX = width / 2;
+  const contentFamily = languageIsUrdu
+    ? '"Noto Nastaliq Urdu", "Noto Naskh Arabic", serif'
+    : '"Lora", Georgia, "Times New Roman", serif';
   const titleFont = languageIsUrdu
-    ? 'bold 50px "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif'
-    : 'bold 54px Georgia, "Times New Roman", serif';
-  const contentFont = languageIsUrdu
-    ? '36px "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif'
-    : '34px Georgia, "Times New Roman", serif';
+    ? `bold 50px ${contentFamily}`
+    : `bold 54px ${contentFamily}`;
   const titleLineHeight = languageIsUrdu ? 82 : 68;
-  const contentLineHeight = languageIsUrdu ? 68 : 50;
+  const baseContentFontSize = languageIsUrdu ? 36 : 34;
+  const minimumContentFontSize = 14;
+  const maximumImageHeight = 8000;
+  const footerHeight = 180;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   let context = canvas.getContext("2d");
   if (!context) throw new Error("Your browser cannot create share images.");
 
+  if (document.fonts && document.fonts.load) {
+    await Promise.all([
+      document.fonts.load(titleFont),
+      document.fonts.load(`${baseContentFontSize}px ${contentFamily}`)
+    ]);
+  }
   context.font = titleFont;
   context.direction = direction;
   const titleLines = wrapCanvasText(context, item.title, textWidth);
   const contentTop = 300 + titleLines.length * titleLineHeight;
-  context.font = contentFont;
-  const contentLines = wrapCanvasText(context, item.content, textWidth);
-  const maxPageHeight = 1800;
-  const linesPerPage = Math.max(1, Math.floor((maxPageHeight - contentTop - 260) / contentLineHeight));
-  const pages = [];
-  for (let start = 0; start < contentLines.length; start += linesPerPage) {
-    pages.push(contentLines.slice(start, start + linesPerPage));
+  let contentFontSize = baseContentFontSize;
+  let contentLineHeight;
+  let contentLines;
+  let height;
+  while (true) {
+    context.font = `${contentFontSize}px ${contentFamily}`;
+    contentLineHeight = Math.round(contentFontSize * (languageIsUrdu ? 1.9 : 1.5));
+    contentLines = wrapCanvasText(context, item.content, textWidth);
+    height = Math.max(1000, contentTop + contentLines.length * contentLineHeight + footerHeight);
+    if (height <= maximumImageHeight || contentFontSize <= minimumContentFontSize) break;
+    contentFontSize = Math.max(minimumContentFontSize, contentFontSize - 2);
   }
-  if (!pages.length) pages.push([]);
+  if (height > maximumImageHeight) {
+    throw new Error("This writing is too long to fit in one image. Shorten it and try again.");
+  }
 
   const safeId = String(item.id || "writing").replace(/[^a-z0-9_-]/gi, "-").slice(0, 48) || "writing";
-  const images = [];
-  for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
-    const pageLines = pages[pageIndex];
-    const footerHeight = 180;
-    const height = Math.max(1000, contentTop + pageLines.length * contentLineHeight + footerHeight);
-    canvas.height = height;
-    context = canvas.getContext("2d");
+  canvas.height = height;
+  context = canvas.getContext("2d");
+  if (!context) throw new Error("Your browser cannot create share images.");
 
-    const background = context.createLinearGradient(0, 0, width, height);
-    background.addColorStop(0, "#101527");
-    background.addColorStop(0.52, "#1a2540");
-    background.addColorStop(1, "#281d3a");
-    context.fillStyle = background;
-    context.fillRect(0, 0, width, height);
+  const background = context.createLinearGradient(0, 0, width, height);
+  background.addColorStop(0, "#101527");
+  background.addColorStop(0.52, "#1a2540");
+  background.addColorStop(1, "#281d3a");
+  context.fillStyle = background;
+  context.fillRect(0, 0, width, height);
 
-    const glow = context.createRadialGradient(width * 0.84, height * 0.08, 12, width * 0.84, height * 0.08, 580);
-    glow.addColorStop(0, "rgba(224, 177, 105, 0.2)");
-    glow.addColorStop(1, "rgba(224, 177, 105, 0)");
-    context.fillStyle = glow;
-    context.fillRect(0, 0, width, height);
+  const glow = context.createRadialGradient(width * 0.84, height * 0.08, 12, width * 0.84, height * 0.08, 580);
+  glow.addColorStop(0, "rgba(224, 177, 105, 0.2)");
+  glow.addColorStop(1, "rgba(224, 177, 105, 0)");
+  context.fillStyle = glow;
+  context.fillRect(0, 0, width, height);
 
-    drawRoundedRect(context, 34, 34, width - 68, height - 68, 34);
-    context.strokeStyle = "rgba(231, 195, 132, 0.72)";
-    context.lineWidth = 2;
-    context.stroke();
-    drawRoundedRect(context, 50, 50, width - 100, height - 100, 26);
-    context.strokeStyle = "rgba(255, 255, 255, 0.12)";
-    context.lineWidth = 1;
-    context.stroke();
+  drawRoundedRect(context, 34, 34, width - 68, height - 68, 34);
+  context.strokeStyle = "rgba(231, 195, 132, 0.72)";
+  context.lineWidth = 2;
+  context.stroke();
+  drawRoundedRect(context, 50, 50, width - 100, height - 100, 26);
+  context.strokeStyle = "rgba(255, 255, 255, 0.12)";
+  context.lineWidth = 1;
+  context.stroke();
 
-    context.save();
-    context.translate(width / 2, height / 2);
-    context.rotate(-Math.PI / 8);
-    context.direction = "ltr";
-    context.textAlign = "center";
-    context.font = "bold 92px system-ui, sans-serif";
-    context.fillStyle = "rgba(255, 255, 255, 0.075)";
-    context.fillText(item.author ? `${item.author} · ${BRAND}` : BRAND, 0, 0, width - margin * 2);
-    context.restore();
+  context.save();
+  context.translate(width / 2, height / 2);
+  context.rotate(-Math.PI / 8);
+  context.direction = "ltr";
+  context.textAlign = "center";
+  context.font = "bold 92px system-ui, sans-serif";
+  context.fillStyle = "rgba(255, 255, 255, 0.075)";
+  context.fillText(item.author ? `${item.author} · ${BRAND}` : BRAND, 0, 0, width - margin * 2);
+  context.restore();
 
-    context.direction = "ltr";
-    context.textAlign = "left";
-    context.fillStyle = "#e7c384";
-    context.font = "bold 24px system-ui, sans-serif";
-    context.fillText(BRAND.toUpperCase(), margin, 132);
-    context.textAlign = "right";
-    context.fillStyle = "rgba(244, 238, 224, 0.68)";
-    context.font = "20px system-ui, sans-serif";
-    context.fillText(`${normalizeType(item.type).toUpperCase()}  ·  ${(item.language || "english").toUpperCase()}`, width - margin, 132);
+  context.direction = "ltr";
+  context.textAlign = "left";
+  context.fillStyle = "#e7c384";
+  context.font = "bold 24px system-ui, sans-serif";
+  context.fillText(BRAND.toUpperCase(), margin, 132);
+  context.textAlign = "right";
+  context.fillStyle = "rgba(244, 238, 224, 0.68)";
+  context.font = "20px system-ui, sans-serif";
+  context.fillText(`${normalizeType(item.type).toUpperCase()}  ·  ${(item.language || "english").toUpperCase()}`, width - margin, 132);
 
-    context.direction = direction;
-    context.textAlign = languageIsUrdu ? "right" : "left";
-    context.fillStyle = "#fff8ea";
-    context.font = titleFont;
-    let titleY = 226;
-    titleLines.forEach(line => {
-      context.fillText(line, textX, titleY, textWidth);
-      titleY += titleLineHeight;
-    });
+  context.direction = direction;
+  context.textAlign = "center";
+  context.fillStyle = "#fff8ea";
+  context.font = titleFont;
+  let titleY = 226;
+  titleLines.forEach(line => {
+    context.fillText(line, textX, titleY, textWidth);
+    titleY += titleLineHeight;
+  });
 
-    const authorLine = item.author ? `— ${item.author}` : "Original writing";
-    context.fillStyle = "#e7c384";
-    context.font = languageIsUrdu ? '28px "Noto Naskh Arabic", serif' : "italic 25px Georgia, serif";
-    const authorY = contentTop - 42;
-    context.fillText(authorLine, textX, authorY, textWidth);
+  const authorLine = item.author ? `— ${item.author}` : "Original writing";
+  context.fillStyle = "#e7c384";
+  context.font = languageIsUrdu ? '28px "Noto Naskh Arabic", serif' : 'italic 25px "Lora", Georgia, serif';
+  const authorY = contentTop - 42;
+  context.fillText(authorLine, textX, authorY, textWidth);
 
-    context.strokeStyle = "rgba(231, 195, 132, 0.55)";
-    context.lineWidth = 2;
-    context.beginPath();
-    context.moveTo(margin, contentTop);
-    context.lineTo(width - margin, contentTop);
-    context.stroke();
+  context.strokeStyle = "rgba(231, 195, 132, 0.55)";
+  context.lineWidth = 2;
+  context.beginPath();
+  context.moveTo(margin, contentTop);
+  context.lineTo(width - margin, contentTop);
+  context.stroke();
 
-    context.fillStyle = "#f6f1e8";
-    context.font = contentFont;
-    let contentY = contentTop + contentLineHeight;
-    pageLines.forEach(line => {
-      if (line) context.fillText(line, textX, contentY, textWidth);
-      contentY += contentLineHeight;
-    });
+  context.fillStyle = "#f6f1e8";
+  context.font = `${contentFontSize}px ${contentFamily}`;
+  let contentY = contentTop + contentLineHeight;
+  contentLines.forEach(line => {
+    if (line) context.fillText(line, textX, contentY, textWidth);
+    contentY += contentLineHeight;
+  });
 
-    const footerY = height - 112;
-    context.strokeStyle = "rgba(231, 195, 132, 0.38)";
-    context.beginPath();
-    context.moveTo(margin, footerY - 38);
-    context.lineTo(width - margin, footerY - 38);
-    context.stroke();
-    context.direction = "ltr";
-    context.textAlign = "left";
-    context.fillStyle = "#e7c384";
-    context.font = "bold 27px system-ui, sans-serif";
-    context.fillText(BRAND, margin, footerY);
-    context.fillStyle = "rgba(244, 238, 224, 0.68)";
-    context.font = "19px system-ui, sans-serif";
-    context.fillText("Original words · Please credit the author", margin, footerY + 34);
-    if (pages.length > 1) {
-      context.textAlign = "right";
-      context.fillText(`${pageIndex + 1} / ${pages.length}`, width - margin, footerY + 18);
-    }
+  const footerY = height - 112;
+  context.strokeStyle = "rgba(231, 195, 132, 0.38)";
+  context.beginPath();
+  context.moveTo(margin, footerY - 38);
+  context.lineTo(width - margin, footerY - 38);
+  context.stroke();
+  context.direction = "ltr";
+  context.textAlign = "left";
+  context.fillStyle = "#e7c384";
+  context.font = "bold 27px system-ui, sans-serif";
+  context.fillText(BRAND, margin, footerY);
+  context.fillStyle = "rgba(244, 238, 224, 0.68)";
+  context.font = "19px system-ui, sans-serif";
+  context.fillText("Original words · Please credit the author", margin, footerY + 34);
 
-    const blob = await canvasToPng(canvas);
-    const name = pages.length > 1 ? `${safeId}-${pageIndex + 1}.png` : `${safeId}.png`;
-    const file = typeof File === "function" ? new File([blob], name, { type: "image/png" }) : null;
-    images.push({ blob, file, name });
-  }
+  const blob = await canvasToPng(canvas);
+  const name = `${safeId}.png`;
+  const file = typeof File === "function" ? new File([blob], name, { type: "image/png" }) : null;
   canvas.width = 0;
   canvas.height = 0;
-  return images;
+  return { blob, file, name };
 }
 
-function downloadShareImages(images) {
-  images.forEach(image => {
-    const objectUrl = URL.createObjectURL(image.blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = image.name;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
-  });
+function downloadShareImage(image) {
+  const objectUrl = URL.createObjectURL(image.blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = image.name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
 }
 
 function addShareButtons(item, shareRow) {
@@ -459,10 +462,10 @@ function addShareButtons(item, shareRow) {
   shareImage.addEventListener("click", async () => {
     shareImage.disabled = true;
     try {
-      const images = await createShareImages(item);
-      const files = images.map(image => image.file).filter(Boolean);
+      const image = await createShareImage(item);
+      const files = image.file ? [image.file] : [];
       let canShareFiles = false;
-      if (navigator.share && navigator.canShare && files.length === images.length) {
+      if (navigator.share && navigator.canShare && files.length) {
         try {
           canShareFiles = navigator.canShare({ files });
         } catch (error) {
@@ -479,7 +482,7 @@ function addShareButtons(item, shareRow) {
           console.warn("Native image sharing failed; downloading the image instead.", error);
         }
       }
-      downloadShareImages(images);
+      downloadShareImage(image);
       toast("Image saved. Attach it to your post or message.");
     } catch (error) {
       if (error.name !== "AbortError") toast(error.message || "Could not create the share image.");
@@ -495,7 +498,7 @@ function addShareButtons(item, shareRow) {
   download.addEventListener("click", async () => {
     download.disabled = true;
     try {
-      downloadShareImages(await createShareImages(item));
+      downloadShareImage(await createShareImage(item));
       toast("Image downloaded.");
     } catch (error) {
       toast(error.message || "Could not create the image.");

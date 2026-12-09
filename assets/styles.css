@@ -88,6 +88,8 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); }
 
 /* Detail page content */
 .content-wrap { position: relative; }
+.content-wrap > .card { text-align: center; }
+#content-meta, .content-wrap .share-row { justify-content: center; }
 .content-body {
   background: linear-gradient(145deg, rgba(23, 28, 47, .98), rgba(17, 25, 39, .98));
   border: 1px solid rgba(231, 195, 132, .15);
@@ -95,6 +97,8 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); }
   padding: 20px;
   line-height: 1.8;
   font-size: 18px;
+  font-family: "Lora", Georgia, "Times New Roman", serif;
+  text-align: center;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   -webkit-user-select: none;
@@ -107,6 +111,8 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); }
 [data-language="urdu"] .content-body {
   direction: rtl;
   font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif;
+  font-size: 22px;
+  line-height: 2.1;
 }
 [data-language="urdu"] .list-item, [data-language="urdu"] .writing-text { direction: rtl; }
 
