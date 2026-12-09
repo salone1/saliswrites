@@ -24,4 +24,4 @@ GitHub Pages publishes website updates automatically; no Apps Script copy or red
 
 ## Admin and sharing
 
-The admin form accepts Urdu or English writing, including poems, ghazals, couplets, nazms, books, quotes, and articles. It generates an ID, date, and an excerpt when one is not supplied. It supports editing and deleting published entries. Urdu text is displayed right-to-left. Share buttons create one branded PNG with centered text and an author watermark; the font automatically shrinks to fit longer works. Writings are cached briefly in the browser to speed up repeat page loads.
+The admin form accepts Urdu or English writing, including poems, ghazals, couplets, nazms, books, quotes, and articles. It generates an ID, date, and an excerpt when one is not supplied. It supports editing and deleting published entries. Urdu text is displayed right-to-left. Share buttons create one branded PNG with centered text and an author watermark; the font automatically shrinks to fit longer works. Extremely long writing that still exceeds the image limit must be shortened before sharing. Writings are cached briefly in the browser to speed up repeat page loads.
