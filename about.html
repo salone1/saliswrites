@@ -1,22 +1,49 @@
-<!-- File: about.html -->
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <title>About • Sawrites</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link href="/assets/styles.css" rel="stylesheet">
+  <link href="./assets/styles.css" rel="stylesheet">
 </head>
 <body data-page="about">
   <header id="app-header" class="header"></header>
-  <main class="container">
-    <div class="card">
-      <h1>About Sawrites</h1>
-      <p>Sawrites is a mobile-first, privacy-respectful archive of writings in Urdu and English — books, poems, quotes, and articles.</p>
-      <p>Built to be fast, secure, and easy to navigate on any device.</p>
-    </div>
+  <main class="container page-stack">
+    <section class="card page-intro" aria-labelledby="about-title">
+      <p class="eyebrow">WORDS IN URDU &amp; ENGLISH</p>
+      <h1 id="about-title">A home for words that stay with you.</h1>
+      <p>Sawrites is a personal collection of original writing: poems, ghazals, couplets, nazms, and more. Read a piece, discover something new, and share it with someone who might feel it too.</p>
+      <p class="urdu-copy" lang="ur" dir="rtl">سا رائٹس اردو اور انگریزی میں اصل تحریروں کا ایک مجموعہ ہے۔ یہاں نظم، غزل، اشعار اور دیگر تحریریں پڑھی اور شیئر کی جا سکتی ہیں۔</p>
+    </section>
+
+    <section class="page-grid" aria-label="About the collection">
+      <article class="card page-card">
+        <h2>Two languages, many forms</h2>
+        <p>Explore Urdu and English writing, from a brief couplet to a longer poem or article. Use the search and filters to find a language or form.</p>
+      </article>
+      <article class="card page-card">
+        <h2>Made for reading</h2>
+        <p>Each writing has its own page, with clear formatting for Urdu and a link that is easy to share.</p>
+      </article>
+      <article class="card page-card">
+        <h2>Share with attribution</h2>
+        <p>Share a writing’s page so the Sawrites name and its link stay with the work. Please credit the author when quoting or reposting it.</p>
+      </article>
+    </section>
+
+    <section class="card page-card page-actions">
+      <div>
+        <h2>Find a piece to read</h2>
+        <p>Browse the collection or get in touch with a question or note.</p>
+      </div>
+      <div class="page-action-links">
+        <a class="btn accent" href="./">Explore writings</a>
+        <a class="btn ghost" href="./contact.html">Contact</a>
+      </div>
+    </section>
   </main>
   <footer id="app-footer" class="footer"></footer>
-  <script src="/assets/app.js"></script>
+  <script src="./assets/config.js"></script>
+  <script src="./assets/app.js"></script>
 </body>
 </html>

@@ -1,14 +1,73 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="robots" content="noindex" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sawritings Admin</title>
-  </head>
-  <body>
-    <div id="nc-root"></div>
-    <!-- Netlify CMS (GitHub backend) -->
-    <script src="https://unpkg.com/netlify-cms@^2/dist/netlify-cms.js"></script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Writing admin • Sawrites</title>
+  <link href="../assets/styles.css" rel="stylesheet">
+  <script src="../assets/config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" defer></script>
+</head>
+<body data-page="admin">
+  <header id="app-header" class="header"></header>
+  <main class="container admin-container">
+    <section class="card">
+      <h1>Writing admin</h1>
+      <p>Sign in with the authorized Google account to manage your published writings.</p>
+      <div id="google-signin"></div>
+      <p id="signin-message" class="form-message" role="status"></p>
+    </section>
+    <section id="admin-panel" class="admin-panel" hidden>
+      <form id="writing-form" class="card writing-form">
+        <h2>Add or edit a writing</h2>
+        <input id="writing-id" type="hidden">
+        <input id="created-at" type="hidden">
+        <label for="writing-title">Title</label>
+        <input id="writing-title" class="input" maxlength="200" required>
+        <div class="form-grid">
+          <div>
+            <label for="writing-type">Form</label>
+            <select id="writing-type" class="select" required>
+              <option value="poem">Poem</option>
+              <option value="ghazal">Ghazal</option>
+              <option value="couplet">Couplet</option>
+              <option value="nazm">Nazm</option>
+              <option value="book">Book</option>
+              <option value="quote">Quote</option>
+              <option value="article">Article</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div>
+            <label for="writing-language">Language</label>
+            <select id="writing-language" class="select" required>
+              <option value="urdu">Urdu</option>
+              <option value="english">English</option>
+            </select>
+          </div>
+        </div>
+        <label for="writing-author">Author / pen name</label>
+        <input id="writing-author" class="input" maxlength="120">
+        <label for="writing-tags">Tags <span class="muted">(comma-separated)</span></label>
+        <input id="writing-tags" class="input" maxlength="500">
+        <label for="writing-excerpt">Short description <span class="muted">(optional; generated from the writing if blank)</span></label>
+        <input id="writing-excerpt" class="input" maxlength="300">
+        <label for="writing-content">Writing</label>
+        <textarea id="writing-content" class="input writing-text" maxlength="30000" required></textarea>
+        <div class="form-actions">
+          <button id="save-writing" class="btn accent" type="submit">Publish writing</button>
+          <button id="cancel-edit" class="btn ghost" type="button" hidden>Cancel edit</button>
+        </div>
+        <p id="form-message" class="form-message" role="status"></p>
+      </form>
+      <section class="card">
+        <h2>Your published writings</h2>
+        <div id="admin-list" class="admin-list"></div>
+      </section>
+    </section>
+  </main>
+  <footer id="app-footer" class="footer"></footer>
+  <script src="../assets/app.js"></script>
+</body>
 </html>
