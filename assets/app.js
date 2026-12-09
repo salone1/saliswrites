@@ -3,6 +3,9 @@ function qs(selector, context = document) {
 }
 
 const config = window.SAWRITES_CONFIG || {};
+const BRAND = "Salis Writes";
+const WRITINGS_CACHE_KEY = "salisWrites.publicWritings";
+const WRITINGS_CACHE_TTL = 30000;
 const types = ["poem", "ghazal", "couplet", "nazm", "book", "quote", "article", "other"];
 const Icons = {
   instagram: `<svg class="icon" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="5" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="5" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="1.5" fill="currentColor"/></svg>`,
@@ -21,15 +24,19 @@ function normalizeType(type) {
   return type === "books" ? "book" : type;
 }
 
-function escapeScriptJson(value) {
-  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-}
-
 const API = {
   load() {
     if (!config.apiUrl) return Promise.reject(new Error("Google Sheets is not connected yet. See README.md for setup."));
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(WRITINGS_CACHE_KEY) || "null");
+      if (cached && Date.now() - cached.savedAt < WRITINGS_CACHE_TTL && Array.isArray(cached.items)) {
+        return Promise.resolve(cached.items);
+      }
+    } catch (error) {
+      console.warn("Could not read the temporary writings cache.", error);
+    }
     return new Promise((resolve, reject) => {
-      const callback = `sawritesCallback${Date.now()}${Math.floor(Math.random() * 100000)}`;
+      const callback = `salisWritesCallback${Date.now()}${Math.floor(Math.random() * 100000)}`;
       const script = document.createElement("script");
       const timeout = setTimeout(() => finish(new Error("Timed out while loading writings.")), 15000);
       function finish(error, data) {
@@ -38,13 +45,29 @@ const API = {
         script.remove();
         if (error) reject(error);
         else if (data && data.error) reject(new Error(data.error));
-        else resolve(Array.isArray(data) ? data : []);
+        else {
+          const items = Array.isArray(data) ? data : [];
+          try {
+            sessionStorage.setItem(WRITINGS_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), items }));
+          } catch (cacheError) {
+            console.warn("Could not cache public writings for this tab.", cacheError);
+          }
+          resolve(items);
+        }
       }
       window[callback] = data => finish(null, data);
       script.onerror = () => finish(new Error("Could not reach the Google Sheets service."));
       script.src = `${config.apiUrl}${config.apiUrl.includes("?") ? "&" : "?"}callback=${callback}&_=${Date.now()}`;
       document.head.appendChild(script);
     });
+  },
+
+  invalidate() {
+    try {
+      sessionStorage.removeItem(WRITINGS_CACHE_KEY);
+    } catch (error) {
+      console.warn("Could not clear the temporary writings cache.", error);
+    }
   },
 
   submit(payload, token) {
@@ -56,7 +79,7 @@ const API = {
         ? window.crypto.randomUUID()
         : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
       const timer = setTimeout(() => finish(new Error("The save request timed out. Check the Apps Script deployment.")), 20000);
-      frame.name = `sawrites_${nonce}`;
+      frame.name = `salisWrites_${nonce}`;
       frame.title = "Save writing";
       frame.hidden = true;
       form.method = "POST";
@@ -106,18 +129,15 @@ function makeBadge(label, value) {
 async function injectChrome() {
   const header = qs("#app-header");
   const footer = qs("#app-footer");
-  const page = document.body.dataset.page;
-
   if (header) {
     header.innerHTML = `
       <div class="nav container">
-        <a class="brand" href="${siteUrl("")}">Sawrites</a>
+        <a class="brand" href="${siteUrl("")}">${BRAND}</a>
         <button id="menu-toggle" class="menu-toggle" aria-label="Open menu" aria-expanded="false">☰</button>
         <nav id="menu" class="menu-panel" aria-label="Main navigation">
           <a href="${siteUrl("")}">Home</a>
           <a href="${siteUrl("about.html")}">About</a>
           <a href="${siteUrl("contact.html")}">Contact</a>
-          ${page === "admin" ? "" : `<a href="${siteUrl("private/")}">Admin</a>`}
         </nav>
         <div class="filters">
           <select id="filter-type" class="select" aria-label="Filter by type">
@@ -149,7 +169,7 @@ async function injectChrome() {
     footer.innerHTML = `
       <div class="container">
         <div class="card footer-card">
-          <span>© ${new Date().getFullYear()} Sawrites · Please credit the author when sharing.</span>
+          <span>© ${new Date().getFullYear()} ${BRAND} · Please credit the author when sharing.</span>
           <div class="social-links">
             <a href="https://instagram.com/sawrites" rel="noopener noreferrer" aria-label="Instagram">${Icons.instagram}</a>
             <a href="https://twitter.com/sawrites" rel="noopener noreferrer" aria-label="X">${Icons.x}</a>
@@ -212,47 +232,291 @@ async function initIndex() {
   render();
 }
 
+function wrapCanvasText(context, value, maxWidth) {
+  const lines = [];
+  String(value || "").replace(/\r/g, "").split("\n").forEach(paragraph => {
+    if (!paragraph.trim()) {
+      lines.push("");
+      return;
+    }
+    let line = "";
+    paragraph.trim().split(/\s+/).forEach(word => {
+      const candidate = line ? `${line} ${word}` : word;
+      if (context.measureText(candidate).width <= maxWidth) {
+        line = candidate;
+        return;
+      }
+      if (line) lines.push(line);
+      line = "";
+      if (context.measureText(word).width <= maxWidth) {
+        line = word;
+        return;
+      }
+      let fragment = "";
+      Array.from(word).forEach(character => {
+        if (fragment && context.measureText(fragment + character).width > maxWidth) {
+          lines.push(fragment);
+          fragment = character;
+        } else {
+          fragment += character;
+        }
+      });
+      line = fragment;
+    });
+    lines.push(line);
+  });
+  return lines;
+}
+
+function drawRoundedRect(context, x, y, width, height, radius) {
+  context.beginPath();
+  context.moveTo(x + radius, y);
+  context.lineTo(x + width - radius, y);
+  context.quadraticCurveTo(x + width, y, x + width, y + radius);
+  context.lineTo(x + width, y + height - radius);
+  context.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+  context.lineTo(x + radius, y + height);
+  context.quadraticCurveTo(x, y + height, x, y + height - radius);
+  context.lineTo(x, y + radius);
+  context.quadraticCurveTo(x, y, x + radius, y);
+  context.closePath();
+}
+
+function canvasToPng(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (blob) resolve(blob);
+      else reject(new Error("Could not create the share image."));
+    }, "image/png");
+  });
+}
+
+async function createShareImages(item) {
+  const width = 1080;
+  const margin = 92;
+  const languageIsUrdu = item.language === "urdu";
+  const direction = languageIsUrdu ? "rtl" : "ltr";
+  const textX = languageIsUrdu ? width - margin : margin;
+  const textWidth = width - margin * 2;
+  const titleFont = languageIsUrdu
+    ? 'bold 50px "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif'
+    : 'bold 54px Georgia, "Times New Roman", serif';
+  const contentFont = languageIsUrdu
+    ? '36px "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif'
+    : '34px Georgia, "Times New Roman", serif';
+  const titleLineHeight = languageIsUrdu ? 82 : 68;
+  const contentLineHeight = languageIsUrdu ? 68 : 50;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  let context = canvas.getContext("2d");
+  if (!context) throw new Error("Your browser cannot create share images.");
+
+  context.font = titleFont;
+  context.direction = direction;
+  const titleLines = wrapCanvasText(context, item.title, textWidth);
+  const contentTop = 300 + titleLines.length * titleLineHeight;
+  context.font = contentFont;
+  const contentLines = wrapCanvasText(context, item.content, textWidth);
+  const maxPageHeight = 1800;
+  const linesPerPage = Math.max(1, Math.floor((maxPageHeight - contentTop - 260) / contentLineHeight));
+  const pages = [];
+  for (let start = 0; start < contentLines.length; start += linesPerPage) {
+    pages.push(contentLines.slice(start, start + linesPerPage));
+  }
+  if (!pages.length) pages.push([]);
+
+  const safeId = String(item.id || "writing").replace(/[^a-z0-9_-]/gi, "-").slice(0, 48) || "writing";
+  const images = [];
+  for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
+    const pageLines = pages[pageIndex];
+    const footerHeight = 180;
+    const height = Math.max(1000, contentTop + pageLines.length * contentLineHeight + footerHeight);
+    canvas.height = height;
+    context = canvas.getContext("2d");
+
+    const background = context.createLinearGradient(0, 0, width, height);
+    background.addColorStop(0, "#101527");
+    background.addColorStop(0.52, "#1a2540");
+    background.addColorStop(1, "#281d3a");
+    context.fillStyle = background;
+    context.fillRect(0, 0, width, height);
+
+    const glow = context.createRadialGradient(width * 0.84, height * 0.08, 12, width * 0.84, height * 0.08, 580);
+    glow.addColorStop(0, "rgba(224, 177, 105, 0.2)");
+    glow.addColorStop(1, "rgba(224, 177, 105, 0)");
+    context.fillStyle = glow;
+    context.fillRect(0, 0, width, height);
+
+    drawRoundedRect(context, 34, 34, width - 68, height - 68, 34);
+    context.strokeStyle = "rgba(231, 195, 132, 0.72)";
+    context.lineWidth = 2;
+    context.stroke();
+    drawRoundedRect(context, 50, 50, width - 100, height - 100, 26);
+    context.strokeStyle = "rgba(255, 255, 255, 0.12)";
+    context.lineWidth = 1;
+    context.stroke();
+
+    context.save();
+    context.translate(width / 2, height / 2);
+    context.rotate(-Math.PI / 8);
+    context.direction = "ltr";
+    context.textAlign = "center";
+    context.font = "bold 92px system-ui, sans-serif";
+    context.fillStyle = "rgba(255, 255, 255, 0.075)";
+    context.fillText(item.author ? `${item.author} · ${BRAND}` : BRAND, 0, 0, width - margin * 2);
+    context.restore();
+
+    context.direction = "ltr";
+    context.textAlign = "left";
+    context.fillStyle = "#e7c384";
+    context.font = "bold 24px system-ui, sans-serif";
+    context.fillText(BRAND.toUpperCase(), margin, 132);
+    context.textAlign = "right";
+    context.fillStyle = "rgba(244, 238, 224, 0.68)";
+    context.font = "20px system-ui, sans-serif";
+    context.fillText(`${normalizeType(item.type).toUpperCase()}  ·  ${(item.language || "english").toUpperCase()}`, width - margin, 132);
+
+    context.direction = direction;
+    context.textAlign = languageIsUrdu ? "right" : "left";
+    context.fillStyle = "#fff8ea";
+    context.font = titleFont;
+    let titleY = 226;
+    titleLines.forEach(line => {
+      context.fillText(line, textX, titleY, textWidth);
+      titleY += titleLineHeight;
+    });
+
+    const authorLine = item.author ? `— ${item.author}` : "Original writing";
+    context.fillStyle = "#e7c384";
+    context.font = languageIsUrdu ? '28px "Noto Naskh Arabic", serif' : "italic 25px Georgia, serif";
+    const authorY = contentTop - 42;
+    context.fillText(authorLine, textX, authorY, textWidth);
+
+    context.strokeStyle = "rgba(231, 195, 132, 0.55)";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(margin, contentTop);
+    context.lineTo(width - margin, contentTop);
+    context.stroke();
+
+    context.fillStyle = "#f6f1e8";
+    context.font = contentFont;
+    let contentY = contentTop + contentLineHeight;
+    pageLines.forEach(line => {
+      if (line) context.fillText(line, textX, contentY, textWidth);
+      contentY += contentLineHeight;
+    });
+
+    const footerY = height - 112;
+    context.strokeStyle = "rgba(231, 195, 132, 0.38)";
+    context.beginPath();
+    context.moveTo(margin, footerY - 38);
+    context.lineTo(width - margin, footerY - 38);
+    context.stroke();
+    context.direction = "ltr";
+    context.textAlign = "left";
+    context.fillStyle = "#e7c384";
+    context.font = "bold 27px system-ui, sans-serif";
+    context.fillText(BRAND, margin, footerY);
+    context.fillStyle = "rgba(244, 238, 224, 0.68)";
+    context.font = "19px system-ui, sans-serif";
+    context.fillText("Original words · Please credit the author", margin, footerY + 34);
+    if (pages.length > 1) {
+      context.textAlign = "right";
+      context.fillText(`${pageIndex + 1} / ${pages.length}`, width - margin, footerY + 18);
+    }
+
+    const blob = await canvasToPng(canvas);
+    const name = pages.length > 1 ? `${safeId}-${pageIndex + 1}.png` : `${safeId}.png`;
+    const file = typeof File === "function" ? new File([blob], name, { type: "image/png" }) : null;
+    images.push({ blob, file, name });
+  }
+  canvas.width = 0;
+  canvas.height = 0;
+  return images;
+}
+
+function downloadShareImages(images) {
+  images.forEach(image => {
+    const objectUrl = URL.createObjectURL(image.blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = image.name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+  });
+}
+
 function addShareButtons(item, shareRow) {
   const url = `${siteUrl("content.html")}?id=${encodeURIComponent(item.id)}`;
-  const shareText = `${item.title} — Sawrites`;
-  const native = document.createElement("button");
-  native.className = "icon-btn";
-  native.type = "button";
-  native.innerHTML = `${Icons.share}<span>Share</span>`;
-  native.addEventListener("click", async () => {
+  const shareText = `${item.title} — ${BRAND}`;
+  const shareImage = document.createElement("button");
+  shareImage.className = "icon-btn share-primary";
+  shareImage.type = "button";
+  shareImage.innerHTML = `${Icons.share}<span>Share as image</span>`;
+  shareImage.addEventListener("click", async () => {
+    shareImage.disabled = true;
     try {
-      if (navigator.share) await navigator.share({ title: shareText, text: "Read on Sawrites", url });
-      else await navigator.clipboard.writeText(`${shareText}\n${url}`);
-      toast("Shared with Sawrites credit");
+      const images = await createShareImages(item);
+      const files = images.map(image => image.file).filter(Boolean);
+      let canShareFiles = false;
+      if (navigator.share && navigator.canShare && files.length === images.length) {
+        try {
+          canShareFiles = navigator.canShare({ files });
+        } catch (error) {
+          console.warn("This browser could not check image sharing support.", error);
+        }
+      }
+      if (canShareFiles) {
+        try {
+          await navigator.share({ files, title: shareText, text: `${shareText}\n${url}` });
+          toast("Image shared with your signature");
+          return;
+        } catch (error) {
+          if (error.name === "AbortError") return;
+          console.warn("Native image sharing failed; downloading the image instead.", error);
+        }
+      }
+      downloadShareImages(images);
+      toast("Image saved. Attach it to your post or message.");
     } catch (error) {
-      if (error.name !== "AbortError") toast("Unable to share this link");
+      if (error.name !== "AbortError") toast(error.message || "Could not create the share image.");
+    } finally {
+      shareImage.disabled = false;
     }
   });
-  const x = document.createElement("a");
-  x.className = "icon-btn";
-  x.rel = "noopener noreferrer";
-  x.target = "_blank";
-  x.href = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(url)}`;
-  x.innerHTML = `${Icons.x}<span>X</span>`;
-  const telegram = document.createElement("a");
-  telegram.className = "icon-btn";
-  telegram.rel = "noopener noreferrer";
-  telegram.target = "_blank";
-  telegram.href = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(shareText)}`;
-  telegram.innerHTML = `${Icons.telegram}<span>Telegram</span>`;
-  const copy = document.createElement("button");
-  copy.className = "icon-btn";
-  copy.type = "button";
-  copy.innerHTML = `${Icons.link}<span>Copy link</span>`;
-  copy.addEventListener("click", async () => {
+
+  const download = document.createElement("button");
+  download.className = "icon-btn";
+  download.type = "button";
+  download.innerHTML = `${Icons.link}<span>Download image</span>`;
+  download.addEventListener("click", async () => {
+    download.disabled = true;
+    try {
+      downloadShareImages(await createShareImages(item));
+      toast("Image downloaded.");
+    } catch (error) {
+      toast(error.message || "Could not create the image.");
+    } finally {
+      download.disabled = false;
+    }
+  });
+
+  const copyLink = document.createElement("button");
+  copyLink.className = "icon-btn";
+  copyLink.type = "button";
+  copyLink.innerHTML = `${Icons.link}<span>Copy page link</span>`;
+  copyLink.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(`${shareText}\n${url}`);
-      toast("Link copied with Sawrites credit");
+      toast("Salis Writes link copied.");
     } catch {
-      toast("Unable to copy the link");
+      toast("Unable to copy the page link.");
     }
   });
-  shareRow.replaceChildren(native, x, telegram, copy);
+  shareRow.replaceChildren(shareImage, download, copyLink);
 }
 
 async function initContent() {
@@ -273,7 +537,7 @@ async function initContent() {
     if (item.author) meta.appendChild(makeBadge("Author", item.author));
     body.textContent = item.content;
     body.dir = item.language === "urdu" ? "rtl" : "ltr";
-    qs(".watermark").dataset.mark = "Sawrites · Please credit the author";
+    qs(".watermark").dataset.mark = `${BRAND} · Please credit the author`;
     addShareButtons(item, qs("#share-row"));
   } catch (error) {
     body.textContent = error.message;
@@ -353,6 +617,7 @@ async function initAdmin() {
         remove.disabled = true;
         try {
           await API.submit({ action: "delete", id: item.id }, token);
+          API.invalidate();
           writings = writings.filter(entry => entry.id !== item.id);
           renderAdminList();
           setMessage(formMessage, "Writing deleted.");
@@ -442,10 +707,11 @@ async function initAdmin() {
     setMessage(formMessage, "Saving to Google Sheets…");
     try {
       await API.submit({ action: "save", item }, token);
+      API.invalidate();
       writings = await API.load();
       renderAdminList();
       resetForm();
-      setMessage(formMessage, "Published. Your writing is now visible on Sawrites.");
+      setMessage(formMessage, `Published. Your writing is now visible on ${BRAND}.`);
     } catch (error) {
       setMessage(formMessage, error.message, true);
     } finally {

@@ -2,6 +2,7 @@ const HEADERS = ["id", "title", "type", "language", "excerpt", "content", "autho
 const VALID_TYPES = ["poem", "ghazal", "couplet", "nazm", "book", "quote", "article", "other"];
 const GOOGLE_CLIENT_ID = "197376584372-runagrt658uor1pbcku853n7a7lpt8p1.apps.googleusercontent.com";
 const ADMIN_EMAIL = "lonesalis4@gmail.com";
+const PUBLIC_CACHE_KEY = "salis_writes_public_v1";
 
 function doGet(event) {
   const callback = String((event && event.parameter && event.parameter.callback) || "");
@@ -47,7 +48,7 @@ function setupSheet() {
   if (sheetId) {
     spreadsheet = SpreadsheetApp.openById(sheetId);
   } else {
-    spreadsheet = SpreadsheetApp.create("Sawrites Writings");
+    spreadsheet = SpreadsheetApp.create("Salis Writes Collection");
     sheetId = spreadsheet.getId();
     properties.setProperty("SHEET_ID", sheetId);
     isNew = true;
@@ -68,14 +69,19 @@ function setupSheet() {
     sheet.getRange(2, 1, Math.max(sheet.getMaxRows() - 1, 1), HEADERS.length).setNumberFormat("@");
     if (isNew) seedExistingWritings_(sheet);
   }
-  console.log("Sawrites spreadsheet: " + spreadsheet.getUrl());
+  console.log("Salis Writes spreadsheet: " + spreadsheet.getUrl());
 }
 
 function readWritings_() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get(PUBLIC_CACHE_KEY);
+  if (cached) return JSON.parse(cached);
+
   const sheet = getSheet_();
-  if (sheet.getLastRow() < 2) return [];
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.length).getDisplayValues();
-  return rows.filter(row => row[0]).map(row => ({
+  const rows = sheet.getLastRow() < 2
+    ? []
+    : sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.length).getDisplayValues();
+  const writings = rows.filter(row => row[0]).map(row => ({
     id: row[0],
     title: row[1],
     type: row[2],
@@ -86,6 +92,11 @@ function readWritings_() {
     tags: row[7] ? row[7].split(",").map(tag => tag.trim()).filter(Boolean) : [],
     createdAt: row[8]
   })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const serialized = JSON.stringify(writings);
+  if (Utilities.newBlob(serialized).getBytes().length <= 90000) {
+    cache.put(PUBLIC_CACHE_KEY, serialized, 60);
+  }
+  return writings;
 }
 
 function saveWriting_(source) {
@@ -115,6 +126,7 @@ function saveWriting_(source) {
   const values = [[item.id, item.title, item.type, item.language, item.excerpt, item.content, item.author, item.tags.join(", "), item.createdAt, updatedAt]];
   const targetRow = existingIndex < 0 ? sheet.getLastRow() + 1 : existingIndex + 2;
   sheet.getRange(targetRow, 1, 1, HEADERS.length).setNumberFormat("@").setValues(values);
+  CacheService.getScriptCache().remove(PUBLIC_CACHE_KEY);
   return "Writing published.";
 }
 
@@ -127,6 +139,7 @@ function deleteWriting_(id) {
   const index = ids.findIndex(row => row[0] === writingId);
   if (index < 0) throw new Error("Writing not found.");
   sheet.deleteRow(index + 2);
+  CacheService.getScriptCache().remove(PUBLIC_CACHE_KEY);
   return "Writing deleted.";
 }
 

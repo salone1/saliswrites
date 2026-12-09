@@ -1,4 +1,4 @@
-name: Publish Sawrites to GitHub Pages
+name: Publish Salis Writes to GitHub Pages
 
 on:
   push:

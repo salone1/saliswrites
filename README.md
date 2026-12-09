@@ -1,6 +1,6 @@
-# Sawrites
+# Salis Writes
 
-Sawrites is a static website published with GitHub Pages. Public writings are read from a Google Sheet through Google Apps Script. The admin page uses Google Sign-In; the Apps Script verifies the signed-in email before accepting any edit or delete request.
+Salis Writes is a static website published with GitHub Pages. Public writings are read from a Google Sheet through Google Apps Script. The unlinked admin page uses Google Sign-In; the Apps Script verifies the signed-in email before accepting any edit or delete request.
 
 ## Set up the Google writing store
 
@@ -12,7 +12,7 @@ You no longer need to create a Sheet or copy its ID. Do these one-time steps:
 4. Deploy → **New deployment** → **Web app**. Choose **Execute as: Me** and **Who has access: Anyone**. Deploy, approve access, and copy the URL ending in `/exec`.
 5. Send that `/exec` URL to me and I can finish the site config, or paste it into `apiUrl` in [`assets/config.js`](./assets/config.js) yourself.
 
-The sheet contains all public writings; saving in the admin panel publishes immediately. Never store drafts or private material in this sheet. Admin access is restricted to `lonesalis4@gmail.com` in `apps-script/Code.gs`.
+The sheet contains all public writings; saving in the admin panel publishes immediately. Never store drafts or private material in this sheet. Admin access is restricted to `lonesalis4@gmail.com` in `apps-script/Code.gs`. The admin URL is intentionally omitted from the public menu, but server-side account verification is the security boundary.
 
 After changing `apps-script/Code.gs`, update the separate Apps Script deployment too: paste in the updated code, save, then open **Deploy → Manage deployments**, edit the web app, select **New version**, and deploy. The `/exec` URL stays the same.
 
@@ -24,4 +24,4 @@ After changing `apps-script/Code.gs`, update the separate Apps Script deployment
 
 ## Admin and sharing
 
-The admin form accepts Urdu or English writing, including poems, ghazals, couplets, nazms, books, quotes, and articles. It generates an ID, date, and an excerpt when one is not supplied. It supports editing and deleting published entries. Urdu text is displayed right-to-left. Share links include the Sawrites credit and point to each writing's own page.
+The admin form accepts Urdu or English writing, including poems, ghazals, couplets, nazms, books, quotes, and articles. It generates an ID, date, and an excerpt when one is not supplied. It supports editing and deleting published entries. Urdu text is displayed right-to-left. Share buttons create branded PNG images with an author watermark; long works are split into numbered images. Writings are cached briefly to speed up repeat page loads.
