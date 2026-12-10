@@ -11,11 +11,17 @@
 </head>
 <body data-page="index">
   <header id="app-header" class="header"></header>
-  <main class="container">
-    <div class="card" style="display:flex;flex-direction:column;gap:10px">
-      <input id="search" class="input" placeholder="Search titles, authors, tags...">
-      <div id="list" class="grid"></div>
-    </div>
+  <main class="container page-stack">
+    <section class="card page-intro" aria-labelledby="home-title">
+      <p class="eyebrow">A COLLECTION OF URDU &amp; ENGLISH WRITING</p>
+      <h1 id="home-title">Words to read, keep, and share.</h1>
+      <p>Explore poems, ghazals, couplets, and more. Find a piece by its title or short description.</p>
+    </section>
+    <section class="card writing-browser" aria-label="Browse writings">
+      <label class="sr-only" for="search">Search writings by title or short description</label>
+      <input id="search" class="input" type="search" placeholder="Search by title or short description…" autocomplete="off">
+      <div id="list" class="grid" aria-live="polite"></div>
+    </section>
   </main>
   <footer id="app-footer" class="footer"></footer>
   <script src="./assets/config.js"></script>

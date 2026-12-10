@@ -72,10 +72,17 @@ function setupSheet() {
 }
 
 function readWritings_() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get("publicWritings");
+  if (cached) return JSON.parse(cached);
+
   const sheet = getSheet_();
-  if (sheet.getLastRow() < 2) return [];
+  if (sheet.getLastRow() < 2) {
+    cache.put("publicWritings", "[]", 60);
+    return [];
+  }
   const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.length).getDisplayValues();
-  return rows.filter(row => row[0]).map(row => ({
+  const writings = rows.filter(row => row[0]).map(row => ({
     id: row[0],
     title: row[1],
     type: row[2],
@@ -86,6 +93,12 @@ function readWritings_() {
     tags: row[7] ? row[7].split(",").map(tag => tag.trim()).filter(Boolean) : [],
     createdAt: row[8]
   })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  try {
+    cache.put("publicWritings", JSON.stringify(writings), 60);
+  } catch (error) {
+    console.warn("Could not cache public writings.", error);
+  }
+  return writings;
 }
 
 function saveWriting_(source) {
@@ -101,8 +114,10 @@ function saveWriting_(source) {
     tags: Array.isArray(source.tags) ? source.tags.map(tag => cleanText_(tag, 60)).filter(Boolean).slice(0, 20) : [],
     createdAt: cleanText_(source.createdAt, 20)
   };
-  if (!item.id || !item.title || !item.content) throw new Error("Title and writing are required.");
   if (VALID_TYPES.indexOf(item.type) < 0) throw new Error("Choose a valid writing form.");
+  if (!item.id || (!item.title && item.type !== "ghazal") || !item.content) {
+    throw new Error(item.type === "ghazal" ? "A writing and ID are required." : "Title and writing are required.");
+  }
   if (["urdu", "english"].indexOf(item.language) < 0) throw new Error("Choose Urdu or English.");
   if (!item.excerpt) item.excerpt = item.content.replace(/\s+/g, " ").slice(0, 150);
 
@@ -115,6 +130,7 @@ function saveWriting_(source) {
   const values = [[item.id, item.title, item.type, item.language, item.excerpt, item.content, item.author, item.tags.join(", "), item.createdAt, updatedAt]];
   const targetRow = existingIndex < 0 ? sheet.getLastRow() + 1 : existingIndex + 2;
   sheet.getRange(targetRow, 1, 1, HEADERS.length).setNumberFormat("@").setValues(values);
+  CacheService.getScriptCache().remove("publicWritings");
   return "Writing published.";
 }
 
@@ -127,6 +143,7 @@ function deleteWriting_(id) {
   const index = ids.findIndex(row => row[0] === writingId);
   if (index < 0) throw new Error("Writing not found.");
   sheet.deleteRow(index + 2);
+  CacheService.getScriptCache().remove("publicWritings");
   return "Writing deleted.";
 }
 

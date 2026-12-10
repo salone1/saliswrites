@@ -5,8 +5,9 @@ function qs(selector, context = document) {
 const config = window.SAWRITES_CONFIG || {};
 const BRAND = "Salis Writes";
 const WRITINGS_CACHE_KEY = "salisWrites.publicWritings";
-const WRITINGS_CACHE_TTL = 30000;
+const WRITINGS_CACHE_TTL = 300000;
 const types = ["poem", "ghazal", "couplet", "nazm", "book", "quote", "article", "other"];
+let pendingWritingsRequest = null;
 const Icons = {
   instagram: `<svg class="icon" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="5" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="5" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="1.5" fill="currentColor"/></svg>`,
   x: `<svg class="icon" viewBox="0 0 24 24" fill="none"><path d="M4 4 L20 20 M20 4 L4 20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
@@ -24,49 +25,80 @@ function normalizeType(type) {
   return type === "books" ? "book" : type;
 }
 
-const API = {
-  load() {
-    if (!config.apiUrl) return Promise.reject(new Error("Google Sheets is not connected yet. See README.md for setup."));
-    try {
-      const cached = JSON.parse(sessionStorage.getItem(WRITINGS_CACHE_KEY) || "null");
-      if (cached && Date.now() - cached.savedAt < WRITINGS_CACHE_TTL && Array.isArray(cached.items)) {
-        return Promise.resolve(cached.items);
-      }
-    } catch (error) {
-      console.warn("Could not read the temporary writings cache.", error);
-    }
-    return new Promise((resolve, reject) => {
-      const callback = `salisWritesCallback${Date.now()}${Math.floor(Math.random() * 100000)}`;
-      const script = document.createElement("script");
-      const timeout = setTimeout(() => finish(new Error("Timed out while loading writings.")), 15000);
-      function finish(error, data) {
-        clearTimeout(timeout);
-        delete window[callback];
-        script.remove();
-        if (error) reject(error);
-        else if (data && data.error) reject(new Error(data.error));
-        else {
-          const items = Array.isArray(data) ? data : [];
-          try {
-            sessionStorage.setItem(WRITINGS_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), items }));
-          } catch (cacheError) {
-            console.warn("Could not cache public writings for this tab.", cacheError);
-          }
-          resolve(items);
+function displayTitle(item) {
+  if (item.title) return item.title;
+  return normalizeType(item.type) === "ghazal" ? "Untitled Ghazal" : "Untitled writing";
+}
+
+function newestFirst(items) {
+  return items.slice().sort((a, b) => {
+    const aDate = Date.parse(a.createdAt || "") || 0;
+    const bDate = Date.parse(b.createdAt || "") || 0;
+    return bDate - aDate;
+  });
+}
+
+function requestWritings() {
+  if (pendingWritingsRequest) return pendingWritingsRequest;
+  if (!config.apiUrl) return Promise.reject(new Error("Google Sheets is not connected yet. See README.md for setup."));
+
+  pendingWritingsRequest = new Promise((resolve, reject) => {
+    const callback = `salisWritesCallback${Date.now()}${Math.floor(Math.random() * 100000)}`;
+    const script = document.createElement("script");
+    let completed = false;
+    const timeout = setTimeout(() => finish(new Error("Timed out while loading writings.")), 15000);
+    function finish(error, data) {
+      if (completed) return;
+      completed = true;
+      clearTimeout(timeout);
+      delete window[callback];
+      script.remove();
+      pendingWritingsRequest = null;
+      if (error) reject(error);
+      else if (data && data.error) reject(new Error(data.error));
+      else {
+        const items = newestFirst(Array.isArray(data) ? data : []);
+        try {
+          localStorage.setItem(WRITINGS_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), items }));
+        } catch (cacheError) {
+          console.warn("Could not cache public writings in this browser.", cacheError);
         }
+        resolve(items);
       }
-      window[callback] = data => finish(null, data);
-      script.onerror = () => finish(new Error("Could not reach the Google Sheets service."));
-      script.src = `${config.apiUrl}${config.apiUrl.includes("?") ? "&" : "?"}callback=${callback}&_=${Date.now()}`;
-      document.head.appendChild(script);
-    });
+    }
+    window[callback] = data => finish(null, data);
+    script.onerror = () => finish(new Error("Could not reach the Google Sheets service."));
+    script.src = `${config.apiUrl}${config.apiUrl.includes("?") ? "&" : "?"}callback=${callback}&_=${Date.now()}`;
+    document.head.appendChild(script);
+  });
+  return pendingWritingsRequest;
+}
+
+const API = {
+  load(options = {}) {
+    if (!config.apiUrl) return Promise.reject(new Error("Google Sheets is not connected yet. See README.md for setup."));
+    let cached = null;
+    try {
+      cached = JSON.parse(localStorage.getItem(WRITINGS_CACHE_KEY) || "null");
+    } catch (error) {
+      console.warn("Could not read the public writings cache.", error);
+    }
+    if (cached && Number.isFinite(cached.savedAt) && Array.isArray(cached.items) && !options.force) {
+      if (Date.now() - cached.savedAt >= WRITINGS_CACHE_TTL) {
+        requestWritings().then(items => {
+          if (options.onRefresh) options.onRefresh(items);
+        }).catch(error => console.warn("Could not refresh cached public writings.", error));
+      }
+      return Promise.resolve(newestFirst(cached.items));
+    }
+    return requestWritings();
   },
 
   invalidate() {
     try {
-      sessionStorage.removeItem(WRITINGS_CACHE_KEY);
+      localStorage.removeItem(WRITINGS_CACHE_KEY);
     } catch (error) {
-      console.warn("Could not clear the temporary writings cache.", error);
+      console.warn("Could not clear the public writings cache.", error);
     }
   },
 
@@ -183,11 +215,21 @@ async function injectChrome() {
 async function initIndex() {
   const list = qs("#list");
   list.setAttribute("aria-live", "polite");
-  list.textContent = "Loading writings…";
+  list.setAttribute("aria-busy", "true");
+  list.innerHTML = `
+    <div class="loading-state" role="status">
+      <span class="loading-spinner" aria-hidden="true"></span>
+      <span>Gathering the words…</span>
+    </div>
+    ${[1, 2, 3].map(() => `<div class="card skeleton-card" aria-hidden="true"><span></span><span></span><span></span></div>`).join("")}`;
   let writings;
   try {
-    writings = (await API.load()).map(item => ({ ...item, type: normalizeType(item.type) }));
+    writings = newestFirst((await API.load({ onRefresh: items => {
+      writings = newestFirst(items.map(item => ({ ...item, type: normalizeType(item.type) })));
+      render();
+    } })).map(item => ({ ...item, type: normalizeType(item.type) })));
   } catch (error) {
+    list.removeAttribute("aria-busy");
     list.textContent = error.message;
     return;
   }
@@ -206,8 +248,12 @@ async function initIndex() {
         && (!language || item.language === language);
     });
     list.replaceChildren();
+    list.removeAttribute("aria-busy");
     if (!filtered.length) {
-      list.textContent = "No writings found.";
+      const empty = document.createElement("p");
+      empty.className = "empty-state";
+      empty.textContent = query ? "No writings match your search. Try another title or description." : "No writings found yet.";
+      list.appendChild(empty);
       return;
     }
     filtered.forEach(item => {
@@ -217,12 +263,14 @@ async function initIndex() {
       const title = document.createElement("h3");
       const link = document.createElement("a");
       link.href = `${siteUrl("content.html")}?id=${encodeURIComponent(item.id)}`;
-      link.textContent = item.title;
+      link.textContent = displayTitle(item);
       title.appendChild(link);
       const excerpt = document.createElement("p");
       excerpt.className = "excerpt";
       excerpt.textContent = item.excerpt || "";
-      card.append(title, makeBadge("Type", item.type), makeBadge("Language", item.language), excerpt);
+      card.append(title, makeBadge("Type", item.type), makeBadge("Language", item.language));
+      if (item.createdAt) card.appendChild(makeBadge("Published", item.createdAt));
+      card.appendChild(excerpt);
       list.appendChild(card);
     });
   }
@@ -368,13 +416,19 @@ async function createShareImage(item) {
   context.stroke();
 
   context.save();
-  context.translate(width / 2, height / 2);
-  context.rotate(-Math.PI / 8);
   context.direction = "ltr";
   context.textAlign = "center";
-  context.font = "bold 92px system-ui, sans-serif";
+  context.font = "22px system-ui, sans-serif";
   context.fillStyle = "rgba(255, 255, 255, 0.075)";
-  context.fillText(item.author ? `${item.author} · ${BRAND}` : BRAND, 0, 0, width - margin * 2);
+  for (let y = -height; y < height * 2; y += 180) {
+    for (let x = -width; x < width * 2; x += 300) {
+      context.save();
+      context.translate(x, y);
+      context.rotate(-Math.PI / 8);
+      context.fillText(item.author ? `${item.author} · ${BRAND}` : BRAND, 0, 0, 280);
+      context.restore();
+    }
+  }
   context.restore();
 
   context.direction = "ltr";
@@ -454,7 +508,7 @@ function downloadShareImage(image) {
 
 function addShareButtons(item, shareRow) {
   const url = `${siteUrl("content.html")}?id=${encodeURIComponent(item.id)}`;
-  const shareText = `${item.title} — ${BRAND}`;
+  const shareText = `${displayTitle(item)} — ${BRAND}`;
   const shareImage = document.createElement("button");
   shareImage.className = "icon-btn share-primary";
   shareImage.type = "button";
@@ -524,25 +578,39 @@ function addShareButtons(item, shareRow) {
 
 async function initContent() {
   const body = qs("#content-body");
-  body.textContent = "Loading writing…";
+  body.setAttribute("aria-busy", "true");
+  body.innerHTML = `<div class="content-loading" role="status"><span class="loading-spinner" aria-hidden="true"></span><span>Opening this writing…</span></div>`;
   const id = new URLSearchParams(location.search).get("id");
   try {
     const writings = await API.load();
     const item = writings.find(entry => entry.id === id);
     if (!item) {
+      body.removeAttribute("aria-busy");
       body.textContent = "Content not found.";
       return;
     }
     document.body.dataset.language = item.language;
-    qs("#content-title").textContent = item.title;
+    qs("#content-title").textContent = displayTitle(item);
+    document.title = `${displayTitle(item)} · ${BRAND}`;
     const meta = qs("#content-meta");
     meta.replaceChildren(makeBadge("Type", normalizeType(item.type)), makeBadge("Language", item.language));
     if (item.author) meta.appendChild(makeBadge("Author", item.author));
     body.textContent = item.content;
+    body.removeAttribute("aria-busy");
     body.dir = item.language === "urdu" ? "rtl" : "ltr";
-    qs(".watermark").dataset.mark = `${BRAND} · Please credit the author`;
+    const watermark = qs(".watermark");
+    watermark.dataset.mark = `${BRAND} · Please credit the author`;
+    watermark.setAttribute("aria-hidden", "true");
+    const watermarkCount = Math.ceil(qs("#content-wrap").scrollHeight / 112)
+      * Math.ceil(qs("#content-wrap").clientWidth / 170);
+    watermark.replaceChildren(...Array.from({ length: watermarkCount }, () => {
+      const mark = document.createElement("span");
+      mark.textContent = watermark.dataset.mark;
+      return mark;
+    }));
     addShareButtons(item, qs("#share-row"));
   } catch (error) {
+    body.removeAttribute("aria-busy");
     body.textContent = error.message;
   }
 }
@@ -584,7 +652,7 @@ async function initAdmin() {
       row.className = "admin-writing";
       const details = document.createElement("div");
       const title = document.createElement("strong");
-      title.textContent = item.title;
+      title.textContent = displayTitle(item);
       const meta = document.createElement("span");
       meta.className = "muted";
       meta.textContent = `${normalizeType(item.type)} · ${item.language} · ${item.createdAt || ""}`;
@@ -616,7 +684,7 @@ async function initAdmin() {
       remove.type = "button";
       remove.textContent = "Delete";
       remove.addEventListener("click", async () => {
-        if (!window.confirm(`Delete “${item.title}”? This cannot be undone.`)) return;
+        if (!window.confirm(`Delete “${displayTitle(item)}”? This cannot be undone.`)) return;
         remove.disabled = true;
         try {
           await API.submit({ action: "delete", id: item.id }, token);
@@ -637,7 +705,7 @@ async function initAdmin() {
 
   async function loadAdminWritings() {
     try {
-      writings = await API.load();
+      writings = newestFirst(await API.load({ force: true }));
       renderAdminList();
     } catch (error) {
       setMessage(signInMessage, error.message, true);
@@ -706,12 +774,17 @@ async function initAdmin() {
       excerpt: enteredExcerpt || content.replace(/\s+/g, " ").slice(0, 150),
       createdAt: qs("#created-at").value || new Date().toISOString().slice(0, 10)
     };
+    if (!item.title && item.type !== "ghazal") {
+      setMessage(formMessage, "Add a title, or choose Ghazal to publish without one.", true);
+      qs("#writing-title").focus();
+      return;
+    }
     saveButton.disabled = true;
     setMessage(formMessage, "Saving to Google Sheets…");
     try {
       await API.submit({ action: "save", item }, token);
       API.invalidate();
-      writings = await API.load();
+      writings = newestFirst(await API.load({ force: true }));
       renderAdminList();
       resetForm();
       setMessage(formMessage, `Published. Your writing is now visible on ${BRAND}.`);
