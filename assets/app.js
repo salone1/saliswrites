@@ -4,6 +4,7 @@ function qs(selector, context = document) {
 
 const config = window.SAWRITES_CONFIG || {};
 const BRAND = "Salis Writes";
+const SITE_VERSION = "20261210";
 const WRITINGS_CACHE_KEY = "salisWrites.publicWritings";
 const WRITINGS_CACHE_TTL = 300000;
 const types = ["poem", "ghazal", "couplet", "nazm", "book", "quote", "article", "other"];
@@ -18,7 +19,9 @@ const Icons = {
 
 function siteUrl(path) {
   const root = document.body && document.body.dataset.page === "admin" ? "../" : "./";
-  return new URL(path, new URL(root, location.href)).href;
+  const url = new URL(path, new URL(root, location.href));
+  url.searchParams.set("v", SITE_VERSION);
+  return url.href;
 }
 
 function normalizeType(type) {
@@ -262,7 +265,7 @@ async function initIndex() {
       card.dir = item.language === "urdu" ? "rtl" : "ltr";
       const title = document.createElement("h3");
       const link = document.createElement("a");
-      link.href = `${siteUrl("content.html")}?id=${encodeURIComponent(item.id)}`;
+      link.href = `${siteUrl("content.html")}&id=${encodeURIComponent(item.id)}`;
       link.textContent = displayTitle(item);
       title.appendChild(link);
       const excerpt = document.createElement("p");
@@ -507,7 +510,7 @@ function downloadShareImage(image) {
 }
 
 function addShareButtons(item, shareRow) {
-  const url = `${siteUrl("content.html")}?id=${encodeURIComponent(item.id)}`;
+  const url = `${siteUrl("content.html")}&id=${encodeURIComponent(item.id)}`;
   const shareText = `${displayTitle(item)} — ${BRAND}`;
   const shareImage = document.createElement("button");
   shareImage.className = "icon-btn share-primary";
