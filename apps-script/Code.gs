@@ -1,19 +1,28 @@
 const HEADERS = ["id", "title", "type", "language", "excerpt", "content", "author", "tags", "createdAt", "updatedAt"];
+const ENGAGEMENT_HEADERS = ["type", "writingId", "visitorId", "createdAt"];
 const VALID_TYPES = ["poem", "ghazal", "couplet", "nazm", "book", "quote", "article", "other"];
 const GOOGLE_CLIENT_ID = "197376584372-runagrt658uor1pbcku853n7a7lpt8p1.apps.googleusercontent.com";
 const ADMIN_EMAIL = "lonesalis4@gmail.com";
 
 function doGet(event) {
-  const callback = String((event && event.parameter && event.parameter.callback) || "");
+  const parameters = event && event.parameter ? event.parameter : {};
+  const callback = String(parameters.callback || "");
   if (!/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(callback)) {
     return ContentService.createTextOutput("Invalid callback").setMimeType(ContentService.MimeType.TEXT);
   }
   try {
-    const result = JSON.stringify(readWritings_()).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+    const data = parameters.action === "stats"
+      ? readEngagementStats_(parameters.id, parameters.visitorId)
+      : readWritings_();
+    const result = JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
     return ContentService.createTextOutput(callback + "(" + result + ");").setMimeType(ContentService.MimeType.JAVASCRIPT);
   } catch (error) {
     console.error(error);
-    const message = JSON.stringify({ error: "Unable to load writings. Check the Google Sheet and Apps Script setup." });
+    const message = JSON.stringify({
+      error: parameters.action === "stats"
+        ? "Unable to load engagement counts. Check the Google Sheet and Apps Script deployment."
+        : "Unable to load writings. Check the Google Sheet and Apps Script setup."
+    });
     return ContentService.createTextOutput(callback + "(" + message + ");").setMimeType(ContentService.MimeType.JAVASCRIPT);
   }
 }
@@ -22,13 +31,17 @@ function doPost(event) {
   let payload = {};
   try {
     payload = JSON.parse(String(event.parameter.payload || "{}"));
-    verifyAdmin_(payload.token);
     let result;
-    if (payload.action === "authorize") result = "Admin access verified.";
-    else if (payload.action === "save") result = saveWriting_(payload.item);
-    else if (payload.action === "delete") result = deleteWriting_(payload.id);
-    else throw new Error("Unsupported action.");
-    return postResponse_({ nonce: payload.nonce, ok: true, message: result });
+    if (payload.action === "visit") result = recordVisit_(payload.visitorId);
+    else if (payload.action === "toggleLike") result = toggleLike_(payload.id, payload.visitorId);
+    else {
+      verifyAdmin_(payload.token);
+      if (payload.action === "authorize") result = "Admin access verified.";
+      else if (payload.action === "save") result = saveWriting_(payload.item);
+      else if (payload.action === "delete") result = deleteWriting_(payload.id);
+      else throw new Error("Unsupported action.");
+    }
+    return postResponse_({ nonce: payload.nonce, ok: true, message: typeof result === "string" ? result : "", data: typeof result === "object" ? result : undefined });
   } catch (error) {
     console.error(error);
     return postResponse_({
@@ -91,8 +104,14 @@ function readWritings_() {
     content: row[5],
     author: row[6],
     tags: row[7] ? row[7].split(",").map(tag => tag.trim()).filter(Boolean) : [],
-    createdAt: row[8]
-  })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    createdAt: row[8],
+    updatedAt: row[9]
+  })).sort((a, b) => {
+    const aCreated = Date.parse(a.createdAt || "") || 0;
+    const bCreated = Date.parse(b.createdAt || "") || 0;
+    if (aCreated !== bCreated) return bCreated - aCreated;
+    return (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0);
+  });
   try {
     cache.put("publicWritings", JSON.stringify(writings), 60);
   } catch (error) {
@@ -112,7 +131,7 @@ function saveWriting_(source) {
     content: cleanText_(source.content, 30000),
     author: cleanText_(source.author, 120),
     tags: Array.isArray(source.tags) ? source.tags.map(tag => cleanText_(tag, 60)).filter(Boolean).slice(0, 20) : [],
-    createdAt: cleanText_(source.createdAt, 20)
+    createdAt: cleanText_(source.createdAt, 30)
   };
   if (VALID_TYPES.indexOf(item.type) < 0) throw new Error("Choose a valid writing form.");
   if (!item.id || (!item.title && item.type !== "ghazal") || !item.content) {
@@ -145,6 +164,85 @@ function deleteWriting_(id) {
   sheet.deleteRow(index + 2);
   CacheService.getScriptCache().remove("publicWritings");
   return "Writing deleted.";
+}
+
+function recordVisit_(visitorId) {
+  const id = validateVisitorId_(visitorId);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getEngagementSheet_();
+    const rows = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getDisplayValues() : [];
+    const exists = rows.some(row => row[0] === "visitor" && row[2] === id);
+    if (!exists) sheet.appendRow(["visitor", "", id, new Date().toISOString()]);
+    return readEngagementStats_("", id);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function toggleLike_(writingId, visitorId) {
+  const id = cleanText_(writingId, 100);
+  const visitor = validateVisitorId_(visitorId);
+  if (!id) throw new Error("Writing ID is missing.");
+
+  const writings = getSheet_();
+  const writingIds = writings.getLastRow() > 1
+    ? writings.getRange(2, 1, writings.getLastRow() - 1, 1).getDisplayValues()
+    : [];
+  if (!writingIds.some(row => row[0] === id)) throw new Error("Writing not found.");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getEngagementSheet_();
+    const rows = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getDisplayValues() : [];
+    const index = rows.findIndex(row => row[0] === "like" && row[1] === id && row[2] === visitor);
+    if (index >= 0) sheet.deleteRow(index + 2);
+    else sheet.appendRow(["like", id, visitor, new Date().toISOString()]);
+    return readEngagementStats_(id, visitor);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function readEngagementStats_(writingId, visitorId) {
+  const id = cleanText_(writingId, 100);
+  const visitor = cleanText_(visitorId, 100);
+  const sheet = getEngagementSheet_();
+  const rows = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getDisplayValues() : [];
+  let visitors = 0;
+  let likes = 0;
+  let liked = false;
+  rows.forEach(row => {
+    if (row[0] === "visitor") visitors += 1;
+    if (row[0] === "like" && row[1] === id) {
+      likes += 1;
+      if (visitor && row[2] === visitor) liked = true;
+    }
+  });
+  return { visitors, likes, liked };
+}
+
+function getEngagementSheet_() {
+  const spreadsheet = SpreadsheetApp.openById(requiredProperty_("SHEET_ID"));
+  let sheet = spreadsheet.getSheetByName("Engagement");
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet("Engagement");
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, ENGAGEMENT_HEADERS.length).setValues([ENGAGEMENT_HEADERS]);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, ENGAGEMENT_HEADERS.length).setFontWeight("bold");
+    sheet.getRange(2, 1, Math.max(sheet.getMaxRows() - 1, 1), ENGAGEMENT_HEADERS.length).setNumberFormat("@");
+  }
+  return sheet;
+}
+
+function validateVisitorId_(value) {
+  const id = cleanText_(value, 100);
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(id)) throw new Error("Visitor ID is invalid.");
+  return id;
 }
 
 function verifyAdmin_(token) {

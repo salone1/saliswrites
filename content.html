@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-  <link href="./assets/styles.css?v=20261210" rel="stylesheet">
+  <link href="./assets/styles.css?v=20261211" rel="stylesheet">
   <meta name="referrer" content="same-origin">
 </head>
 <body data-page="content">
@@ -18,10 +18,13 @@
   <main class="container">
     <div class="content-wrap" id="content-wrap">
       <div class="watermark" data-mark="Salis Writes"></div>
-      <a class="back-link" href="./?v=20261210" aria-label="Back to all writings">← Back to writings</a>
+      <a class="back-link" href="./?v=20261211" aria-label="Back to all writings">← Back to writings</a>
       <div class="card">
         <h1 id="content-title"></h1>
         <div id="content-meta" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"></div>
+        <div class="engagement-row">
+          <button id="like-button" class="like-button" type="button" aria-pressed="false" disabled>Loading likes…</button>
+        </div>
         <div id="share-row" class="share-row"></div>
       </div>
       <div id="content-body" class="content-body" aria-label="Protected content area"></div>
@@ -29,6 +32,6 @@
   </main>
   <footer id="app-footer" class="footer"></footer>
   <script src="./assets/config.js"></script>
-  <script src="./assets/app.js?v=20261210"></script>
+  <script src="./assets/app.js?v=20261211"></script>
 </body>
 </html>

@@ -105,6 +105,22 @@ label { display: block; margin: 12px 0 6px; color: var(--muted); }
 .content-wrap { position: relative; }
 .content-wrap > .card { text-align: center; }
 #content-meta, .content-wrap .share-row { justify-content: center; }
+.engagement-row { display: flex; justify-content: center; margin: 12px 0 4px; }
+.like-button {
+  min-width: 116px;
+  padding: 9px 16px;
+  border: 1px solid rgba(231, 195, 132, .38);
+  border-radius: 999px;
+  background: rgba(231, 195, 132, .09);
+  color: var(--accent);
+  font-weight: 700;
+  transition: background .16s ease, transform .16s ease;
+}
+.like-button:hover:not(:disabled) { transform: translateY(-1px); background: rgba(231, 195, 132, .16); }
+.like-button[aria-pressed="true"] { background: rgba(231, 195, 132, .2); color: #ffe2aa; }
+.like-button:disabled { opacity: .65; cursor: wait; }
+.visitor-counter { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; }
+.visitor-counter strong { color: var(--accent); font-variant-numeric: tabular-nums; }
 .content-body {
   background: linear-gradient(145deg, rgba(23, 28, 47, .98), rgba(17, 25, 39, .98));
   border: 1px solid rgba(231, 195, 132, .15);

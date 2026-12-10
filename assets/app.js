@@ -4,11 +4,15 @@ function qs(selector, context = document) {
 
 const config = window.SAWRITES_CONFIG || {};
 const BRAND = "Salis Writes";
-const SITE_VERSION = "20261210";
-const WRITINGS_CACHE_KEY = "salisWrites.publicWritings";
+const SITE_VERSION = "20261211";
+const WRITINGS_CACHE_KEY = "salisWrites.publicWritings.v2";
 const WRITINGS_CACHE_TTL = 300000;
+const VISITOR_ID_KEY = "salisWrites.visitorId";
 const types = ["poem", "ghazal", "couplet", "nazm", "book", "quote", "article", "other"];
 let pendingWritingsRequest = null;
+let currentVisitorId = "";
+let currentWritingId = "";
+let engagementPollTimer = null;
 const Icons = {
   instagram: `<svg class="icon" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="5" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="5" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="1.5" fill="currentColor"/></svg>`,
   x: `<svg class="icon" viewBox="0 0 24 24" fill="none"><path d="M4 4 L20 20 M20 4 L4 20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
@@ -33,11 +37,18 @@ function displayTitle(item) {
   return normalizeType(item.type) === "ghazal" ? "Untitled Ghazal" : "Untitled writing";
 }
 
+function formatPublishedDate(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value || "";
+  return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" }).format(date);
+}
+
 function newestFirst(items) {
   return items.slice().sort((a, b) => {
     const aDate = Date.parse(a.createdAt || "") || 0;
     const bDate = Date.parse(b.createdAt || "") || 0;
-    return bDate - aDate;
+    if (aDate !== bDate) return bDate - aDate;
+    return (Date.parse(b.updatedAt || "") || 0) - (Date.parse(a.updatedAt || "") || 0);
   });
 }
 
@@ -77,6 +88,53 @@ function requestWritings() {
   return pendingWritingsRequest;
 }
 
+function getVisitorId() {
+  try {
+    const stored = localStorage.getItem(VISITOR_ID_KEY);
+    if (stored && /^[A-Za-z0-9_-]{20,100}$/.test(stored)) return stored;
+    const id = window.crypto && typeof window.crypto.randomUUID === "function"
+      ? window.crypto.randomUUID()
+      : `visitor-${Date.now()}-${Math.random().toString(36).slice(2, 14)}`;
+    localStorage.setItem(VISITOR_ID_KEY, id);
+    return id;
+  } catch (error) {
+    console.warn("Could not save an anonymous visitor ID in this browser.", error);
+    return `visitor-${Date.now()}-${Math.random().toString(36).slice(2, 14)}`;
+  }
+}
+
+function requestEngagementStats(writingId, visitorId) {
+  if (!config.apiUrl) return Promise.reject(new Error("Google Sheets is not connected yet."));
+  return new Promise((resolve, reject) => {
+    const callback = `salisWritesStats${Date.now()}${Math.floor(Math.random() * 100000)}`;
+    const script = document.createElement("script");
+    const url = new URL(config.apiUrl);
+    url.searchParams.set("action", "stats");
+    url.searchParams.set("id", writingId || "");
+    url.searchParams.set("visitorId", visitorId);
+    url.searchParams.set("callback", callback);
+    url.searchParams.set("_", String(Date.now()));
+    let completed = false;
+    const timeout = setTimeout(() => finish(new Error("Timed out while loading engagement counts.")), 12000);
+    function finish(error, data) {
+      if (completed) return;
+      completed = true;
+      clearTimeout(timeout);
+      delete window[callback];
+      script.remove();
+      if (error) reject(error);
+      else if (data && data.error) reject(new Error(data.error));
+      else if (!data || !Number.isFinite(Number(data.visitors)) || !Number.isFinite(Number(data.likes))) {
+        reject(new Error("The engagement service returned invalid counts."));
+      } else resolve(data);
+    }
+    window[callback] = data => finish(null, data);
+    script.onerror = () => finish(new Error("Could not reach the engagement service."));
+    script.src = url.href;
+    document.head.appendChild(script);
+  });
+}
+
 const API = {
   load(options = {}) {
     if (!config.apiUrl) return Promise.reject(new Error("Google Sheets is not connected yet. See README.md for setup."));
@@ -105,6 +163,10 @@ const API = {
     }
   },
 
+  engagement(payload) {
+    return this.submit(payload, "");
+  },
+
   submit(payload, token) {
     if (!config.apiUrl) return Promise.reject(new Error("Google Sheets is not connected yet. See README.md for setup."));
     return new Promise((resolve, reject) => {
@@ -113,7 +175,7 @@ const API = {
       const nonce = window.crypto && typeof window.crypto.randomUUID === "function"
         ? window.crypto.randomUUID()
         : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
-      const timer = setTimeout(() => finish(new Error("The save request timed out. Check the Apps Script deployment.")), 20000);
+      const timer = setTimeout(() => finish(new Error("The request timed out. Check the Apps Script deployment.")), 20000);
       frame.name = `salisWrites_${nonce}`;
       frame.title = "Save writing";
       frame.hidden = true;
@@ -161,6 +223,50 @@ function makeBadge(label, value) {
   return badge;
 }
 
+function applyEngagementStats(stats) {
+  const visitorCount = qs("#visitor-count");
+  if (visitorCount) visitorCount.textContent = Number(stats.visitors).toLocaleString();
+  const likeButton = qs("#like-button");
+  if (likeButton && currentWritingId) {
+    likeButton.textContent = `${stats.liked ? "♥ Liked" : "♡ Like"} · ${Number(stats.likes).toLocaleString()}`;
+    likeButton.setAttribute("aria-pressed", String(Boolean(stats.liked)));
+    likeButton.disabled = false;
+  }
+}
+
+async function refreshEngagement() {
+  if (!currentVisitorId) return;
+  try {
+    const stats = await requestEngagementStats(currentWritingId, currentVisitorId);
+    applyEngagementStats(stats);
+  } catch (error) {
+    console.warn("Could not refresh visitor and like counts.", error);
+    const visitorCount = qs("#visitor-count");
+    const likeButton = qs("#like-button");
+    if (visitorCount && visitorCount.textContent === "Loading…") visitorCount.textContent = "Unavailable";
+    if (likeButton && likeButton.disabled && likeButton.textContent === "Loading likes…") {
+      likeButton.textContent = "Likes unavailable";
+    }
+  }
+}
+
+async function initEngagementTracking() {
+  currentVisitorId = getVisitorId();
+  const visitorCount = qs("#visitor-count");
+  try {
+    const response = await API.engagement({ action: "visit", visitorId: currentVisitorId });
+    if (response.data) applyEngagementStats(response.data);
+  } catch (error) {
+    console.warn("Could not record this visit.", error);
+    if (visitorCount) visitorCount.textContent = "Unavailable";
+  }
+  await refreshEngagement();
+  engagementPollTimer = setInterval(() => {
+    if (!document.hidden) refreshEngagement();
+  }, 15000);
+  window.addEventListener("pagehide", () => clearInterval(engagementPollTimer), { once: true });
+}
+
 async function injectChrome() {
   const header = qs("#app-header");
   const footer = qs("#app-footer");
@@ -205,6 +311,7 @@ async function injectChrome() {
       <div class="container">
         <div class="card footer-card">
           <span>© ${new Date().getFullYear()} ${BRAND} · Please credit the author when sharing.</span>
+          <span class="visitor-counter" aria-live="polite">Unique visitors <strong id="visitor-count">Loading…</strong></span>
           <div class="social-links">
             <a href="https://instagram.com/sawrites" rel="noopener noreferrer" aria-label="Instagram">${Icons.instagram}</a>
             <a href="https://twitter.com/sawrites" rel="noopener noreferrer" aria-label="X">${Icons.x}</a>
@@ -272,7 +379,7 @@ async function initIndex() {
       excerpt.className = "excerpt";
       excerpt.textContent = item.excerpt || "";
       card.append(title, makeBadge("Type", item.type), makeBadge("Language", item.language));
-      if (item.createdAt) card.appendChild(makeBadge("Published", item.createdAt));
+      if (item.createdAt) card.appendChild(makeBadge("Published", formatPublishedDate(item.createdAt)));
       card.appendChild(excerpt);
       list.appendChild(card);
     });
@@ -601,6 +708,34 @@ async function initContent() {
     body.textContent = item.content;
     body.removeAttribute("aria-busy");
     body.dir = item.language === "urdu" ? "rtl" : "ltr";
+    currentWritingId = item.id;
+    const backLink = qs(".back-link");
+    const previousUrl = document.referrer ? new URL(document.referrer) : null;
+    const siteRoot = new URL(siteUrl(""));
+    if (previousUrl && previousUrl.origin === location.origin
+        && (previousUrl.pathname === siteRoot.pathname || previousUrl.pathname === `${siteRoot.pathname}index.html`)) {
+      backLink.addEventListener("click", event => {
+        event.preventDefault();
+        history.back();
+      });
+    }
+    const likeButton = qs("#like-button");
+    likeButton.addEventListener("click", async () => {
+      likeButton.disabled = true;
+      try {
+        const response = await API.engagement({
+          action: "toggleLike",
+          id: currentWritingId,
+          visitorId: currentVisitorId
+        });
+        if (!response.data) throw new Error("The likes service returned no counts.");
+        applyEngagementStats(response.data);
+      } catch (error) {
+        toast(error.message || "Could not update this like.");
+        likeButton.disabled = false;
+      }
+    });
+    addShareButtons(item, qs("#share-row"));
     const watermark = qs(".watermark");
     watermark.dataset.mark = `${BRAND} · Please credit the author`;
     watermark.setAttribute("aria-hidden", "true");
@@ -611,7 +746,6 @@ async function initContent() {
       mark.textContent = watermark.dataset.mark;
       return mark;
     }));
-    addShareButtons(item, qs("#share-row"));
   } catch (error) {
     body.removeAttribute("aria-busy");
     body.textContent = error.message;
@@ -658,7 +792,7 @@ async function initAdmin() {
       title.textContent = displayTitle(item);
       const meta = document.createElement("span");
       meta.className = "muted";
-      meta.textContent = `${normalizeType(item.type)} · ${item.language} · ${item.createdAt || ""}`;
+      meta.textContent = `${normalizeType(item.type)} · ${item.language} · ${formatPublishedDate(item.createdAt)}`;
       details.append(title, meta);
       const actions = document.createElement("div");
       actions.className = "admin-actions";
@@ -775,7 +909,7 @@ async function initAdmin() {
       tags: qs("#writing-tags").value.split(",").map(tag => tag.trim()).filter(Boolean),
       content,
       excerpt: enteredExcerpt || content.replace(/\s+/g, " ").slice(0, 150),
-      createdAt: qs("#created-at").value || new Date().toISOString().slice(0, 10)
+      createdAt: qs("#created-at").value || new Date().toISOString()
     };
     if (!item.title && item.type !== "ghazal") {
       setMessage(formMessage, "Add a title, or choose Ghazal to publish without one.", true);
@@ -815,7 +949,10 @@ function toast(message) {
 document.addEventListener("DOMContentLoaded", async () => {
   await injectChrome();
   const page = document.body.dataset.page;
+  const engagementTask = page === "admin" ? Promise.resolve() : initEngagementTracking();
   if (page === "index") await initIndex();
   else if (page === "content") await initContent();
   else if (page === "admin") await initAdmin();
+  await engagementTask;
+  if (page === "content") await refreshEngagement();
 });
