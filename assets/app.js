@@ -4,7 +4,7 @@ function qs(selector, context = document) {
 
 const config = window.SAWRITES_CONFIG || {};
 const BRAND = "Salis Writes";
-const SITE_VERSION = "20261211a";
+const SITE_VERSION = "20261211b";
 const WRITINGS_CACHE_KEY = "salisWrites.publicWritings.v2";
 const WRITINGS_CACHE_TTL = 300000;
 const VISITOR_ID_KEY = "salisWrites.visitorId";
@@ -312,10 +312,11 @@ async function injectChrome() {
         <div class="card footer-card">
           <span>© ${new Date().getFullYear()} ${BRAND} · Please credit the author when sharing.</span>
           <span class="visitor-counter" aria-live="polite">Unique visitors <strong id="visitor-count">Loading…</strong></span>
+          <span class="developer-credit">Developed by <a href="https://sanasofts.salone.workers.dev/" target="_blank" rel="noopener noreferrer">SANA Softs</a></span>
           <div class="social-links">
-            <a href="https://instagram.com/sawrites" rel="noopener noreferrer" aria-label="Instagram">${Icons.instagram}</a>
-            <a href="https://twitter.com/sawrites" rel="noopener noreferrer" aria-label="X">${Icons.x}</a>
-            <a href="https://t.me/sawrites" rel="noopener noreferrer" aria-label="Telegram">${Icons.telegram}</a>
+            <a class="instagram-account" href="https://instagram.com/salis.writes" rel="noopener noreferrer" aria-label="Instagram @salis.writes">${Icons.instagram}<span>@salis.writes</span></a>
+            <a href="${siteUrl("")}" aria-label="X is not available yet; return to Salis Writes" title="Not available yet — return to Salis Writes">${Icons.x}</a>
+            <a href="${siteUrl("")}" aria-label="Telegram is not available yet; return to Salis Writes" title="Not available yet — return to Salis Writes">${Icons.telegram}</a>
           </div>
         </div>
       </div>`;
