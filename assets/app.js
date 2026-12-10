@@ -4,7 +4,7 @@ function qs(selector, context = document) {
 
 const config = window.SAWRITES_CONFIG || {};
 const BRAND = "Salis Writes";
-const SITE_VERSION = "20261211";
+const SITE_VERSION = "20261211a";
 const WRITINGS_CACHE_KEY = "salisWrites.publicWritings.v2";
 const WRITINGS_CACHE_TTL = 300000;
 const VISITOR_ID_KEY = "salisWrites.visitorId";
@@ -252,14 +252,14 @@ async function refreshEngagement() {
 
 async function initEngagementTracking() {
   currentVisitorId = getVisitorId();
-  const visitorCount = qs("#visitor-count");
-  try {
-    const response = await API.engagement({ action: "visit", visitorId: currentVisitorId });
-    if (response.data) applyEngagementStats(response.data);
-  } catch (error) {
-    console.warn("Could not record this visit.", error);
-    if (visitorCount) visitorCount.textContent = "Unavailable";
-  }
+  const visitRequest = API.engagement({ action: "visit", visitorId: currentVisitorId });
+  visitRequest.then(
+    () => refreshEngagement(),
+    error => {
+      console.warn("Could not confirm this visit.", error);
+      return refreshEngagement();
+    }
+  ).catch(error => console.warn("Could not refresh engagement counts.", error));
   await refreshEngagement();
   engagementPollTimer = setInterval(() => {
     if (!document.hidden) refreshEngagement();
@@ -721,18 +721,34 @@ async function initContent() {
     }
     const likeButton = qs("#like-button");
     likeButton.addEventListener("click", async () => {
+      const wasLiked = likeButton.getAttribute("aria-pressed") === "true";
+      const shouldBeLiked = !wasLiked;
       likeButton.disabled = true;
+      let confirmed = false;
+      API.engagement({
+        action: "toggleLike",
+        id: currentWritingId,
+        visitorId: currentVisitorId
+      }).catch(error => {
+        if (!confirmed) console.warn("Could not confirm the like update.", error);
+      });
       try {
-        const response = await API.engagement({
-          action: "toggleLike",
-          id: currentWritingId,
-          visitorId: currentVisitorId
-        });
-        if (!response.data) throw new Error("The likes service returned no counts.");
-        applyEngagementStats(response.data);
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          if (attempt) await new Promise(resolve => setTimeout(resolve, 750));
+          const stats = await requestEngagementStats(currentWritingId, currentVisitorId);
+          applyEngagementStats(stats);
+          if (Boolean(stats.liked) === shouldBeLiked) {
+            confirmed = true;
+            return;
+          }
+          likeButton.disabled = true;
+        }
+        throw new Error("Could not confirm the like. Please try again.");
       } catch (error) {
+        confirmed = true;
         toast(error.message || "Could not update this like.");
         likeButton.disabled = false;
+        refreshEngagement();
       }
     });
     addShareButtons(item, qs("#share-row"));
